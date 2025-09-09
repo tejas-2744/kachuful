@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Kachuful — Mobile Bidding</title>
+<style>
+:root{
+  --bg: #0f1724;
+  --muted: #9aa4b2;
+  --accent: #4ade80;
+  --danger: #ff6b6b;
+  --card-bg: rgba(255,255,255,0.05);
+  font-family: system-ui, -apple-system, Roboto, sans-serif;
+}
+*{box-sizing:border-box;}
+body{
+  margin:0;
+  background:var(--bg);
+  color:white;
+  min-height:100vh;
+  padding:16px;
+  display:flex;
+  flex-direction:column;
+  gap:20px;
+}
+
+h1,h2{margin:0 0 10px;}
+.section{
+  background:var(--card-bg);
+  padding:16px;
+  border-radius:12px;
+}
+label{display:block;margin-bottom:6px;font-size:14px;color:var(--muted);}
+.count-btns{
+  display:flex;flex-wrap:wrap;gap:8px;
+}
+.count-btn{
+  flex:1;
+  padding:10px;
+  border-radius:8px;
+  border:1px solid transparent;
+  background:#1a2235;
+  color:white;
+  font-weight:600;
+  text-align:center;
+  cursor:pointer;
+}
+.count-btn.active{
+  border-color:var(--accent);
+  background:#1f2c46;
+  color:var(--accent);
+}
+
+.names input{
+  width:100%;
+  padding:10px;
+  border:none;
+  border-radius:8px;
+  margin-bottom:10px;
+  background:#1a2235;
+  color:white;
+  font-size:15px;
+}
+
+.btn{
+  width:100%;
+  padding:12px;
+  border:none;
+  border-radius:10px;
+  font-weight:600;
+  cursor:pointer;
+  font-size:16px;
+  margin-top:10px;
+}
+.btn.primary{background:var(--accent);color:black;}
+.btn.secondary{background:#1a2235;color:var(--muted);}
+
+.error{color:var(--danger);font-size:14px;margin-top:6px;}
+
+/* Player preview */
+.players{
+  display:flex;
+  flex-wrap:wrap;
+  gap:8px;
+}
+.player-card{
+  flex:1 1 45%;
+  background:#1a2235;
+  padding:10px;
+  border-radius:8px;
+  text-align:center;
+}
+.player-card .name{font-weight:600;}
+
+/* Round info */
+.round-info{
+  text-align:center;
+  margin-bottom:12px;
+}
+
+.bids{
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+}
+.bid-row{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  background:#1a2235;
+  padding:8px 10px;
+  border-radius:8px;
+}
+.bid-row input{
+  width:60px;
+  padding:6px;
+  border-radius:6px;
+  border:none;
+  background:#0f1724;
+  color:white;
+  text-align:center;
+}
+
+/* Dealer highlight */
+.dealer{
+  border:2px solid var(--accent);
+  background: rgba(74,222,128,0.15);
+  font-weight:700;
+  animation: pulse 1.5s infinite;
+}
+
+@keyframes pulse{
+  0% { box-shadow:0 0 6px var(--accent); }
+  50% { box-shadow:0 0 12px var(--accent); }
+  100% { box-shadow:0 0 6px var(--accent); }
+}
+
+.bid-display{
+  margin-top:10px;
+  text-align:center;
+  color:var(--muted);
+  font-size:15px;
+}
+
+@media(min-width:700px){
+  body{max-width:600px;margin:auto;}
+}
+</style>
+</head>
+<body>
+
+<div class="section" id="setup">
+  <h1>Kachuful Setup</h1>
+  <label>Number of players</label>
+  <div class="count-btns" id="countBtns"></div>
+  <label style="margin-top:12px;">Player names</label>
+  <div class="names" id="names"></div>
+  <div class="error" id="error"></div>
+  <button class="btn primary" id="startBtn">Start Game</button>
+</div>
+
+<div class="section" id="preview" style="display:none;">
+  <h2>Players</h2>
+  <div class="players" id="playersPreview"></div>
+</div>
+
+<div class="section" id="game" style="display:none;">
+  <h2 id="roundTitle">Round</h2>
+  <div class="round-info" id="roundInfo"></div>
+  <div class="bids" id="bidsArea"></div>
+  <button class="btn primary" id="lockBidsBtn">Lock Bids</button>
+  <div class="bid-display" id="bidsDisplay" style="display:none;"></div>
+  <button class="btn secondary" id="nextBtn" style="display:none;">Next Round</button>
+</div>
+
+<script>
+let players=[], selectedCount=4, rounds=[], roundIndex=0, bids={}, scores={};
+const suits = ["♠","♦","♣","♥"];
+const perRoundData = []; // store each round bids and dealer
+
+const countBtns=document.getElementById('countBtns');
+const namesDiv=document.getElementById('names');
+const errorBox=document.getElementById('error');
+const preview=document.getElementById('preview');
+const playersPreview=document.getElementById('playersPreview');
+const game=document.getElementById('game');
+const roundTitle=document.getElementById('roundTitle');
+const roundInfo=document.getElementById('roundInfo');
+const bidsArea=document.getElementById('bidsArea');
+const bidsDisplay=document.getElementById('bidsDisplay');
+const lockBidsBtn=document.getElementById('lockBidsBtn');
+const nextBtn=document.getElementById('nextBtn');
+
+const resultsArea=document.createElement('div');
+resultsArea.style.marginTop="15px";
+bidsArea.insertAdjacentElement("afterend",resultsArea);
+
+const scoreboard=document.createElement('div');
+scoreboard.style.marginTop="20px";
+game.appendChild(scoreboard);
+
+// --- Setup ---
+function init(){
+  for(let i=2;i<=8;i++){
+    const btn=document.createElement('button');
+    btn.className='count-btn';
+    btn.textContent=i;
+    btn.onclick=()=>setCount(i);
+    countBtns.appendChild(btn);
+  }
+  setCount(selectedCount);
+}
+
+function setCount(n){
+  selectedCount=n;
+  document.querySelectorAll('.count-btn').forEach(b=>{
+    b.classList.toggle('active',Number(b.textContent)===n);
+  });
+  players=[]; namesDiv.innerHTML='';
+  for(let i=0;i<n;i++){
+    const input=document.createElement('input');
+    input.placeholder=`Player ${i+1}`;
+    input.oninput=()=>{players[i]=input.value};
+    namesDiv.appendChild(input);
+    players.push(`Player ${i+1}`);
+  }
+}
+
+document.getElementById('startBtn').onclick=()=>{
+  if(players.some(p=>!p.trim())){
+    errorBox.textContent="All players must have names";
+    return;
+  }
+  errorBox.textContent="";
+  showPreview();
+};
+
+function showPreview(){
+  preview.style.display="block";
+  playersPreview.innerHTML="";
+  players.forEach(p=>{
+    const card=document.createElement('div');
+    card.className='player-card';
+    card.innerHTML=`<div class="name">${p}</div>`;
+    playersPreview.appendChild(card);
+  });
+  startGame();
+}
+
+// --- Game ---
+function generateRounds(numPlayers){
+  const maxCards=Math.floor(52/numPlayers);
+  let seq=[];
+  for(let i=maxCards;i>=1;i--) seq.push(i);
+  for(let i=2;i<=maxCards;i++) seq.push(i);
+  return seq;
+}
+
+function startGame(){
+  game.style.display="block";
+  rounds=generateRounds(selectedCount);
+  roundIndex=0;
+  scores={};
+  players.forEach(p=>scores[p]=0);
+  perRoundData.length = 0;
+  renderRound();
+}
+
+function renderRound(){
+  roundTitle.textContent=`Round ${roundIndex+1} of ${rounds.length}`;
+  
+  const currentSuit=suits[roundIndex%4];
+  let suitName="", color="black";
+  switch(currentSuit){
+    case "♠": suitName="Spades"; color="black"; break;
+    case "♦": suitName="Diamonds"; color="red"; break;
+    case "♣": suitName="Clubs"; color="black"; break;
+    case "♥": suitName="Hearts"; color="red"; break;
+  }
+
+  const dealerIndex=roundIndex%players.length;
+  const dealerName=players[dealerIndex];
+
+  roundInfo.innerHTML=`
+    Each player gets ${rounds[roundIndex]} card(s)<br>
+    Wild Card: <span style="font-size:22px;color:${color};">${currentSuit}</span> 
+    <small>(${suitName})</small><br>
+    Dealer: <b>${dealerName}</b> <span style="color:var(--accent);">[D]</span>
+  `;
+
+  bids={}; resultsArea.innerHTML="";
+  renderBidsUI(dealerIndex);
+  lockBidsBtn.style.display="block";
+  bidsDisplay.style.display="none";
+  nextBtn.style.display="none";
+}
+
+function renderBidsUI(dealerIndex){
+  bidsArea.innerHTML="";
+  const totals=document.createElement('div');
+  totals.id="totalsLabel";
+  totals.style.textAlign="center";
+  totals.style.marginBottom="10px";
+  totals.style.color="var(--accent)";
+  totals.style.fontWeight="600";
+  totals.textContent="Total Bids: 0 | Remaining: "+rounds[roundIndex];
+  bidsArea.appendChild(totals);
+
+  const totalCards=rounds[roundIndex];
+
+  // Rotate order: next player after dealer first, dealer last
+  const order = [];
+  for(let i=1;i<=players.length;i++){
+    order.push(players[(dealerIndex+i)%players.length]);
+  }
+
+  order.forEach(p=>{
+    const i=players.indexOf(p);
+    const row=document.createElement('div');
+    row.className='bid-row';
+    if(i===dealerIndex) row.classList.add('dealer');
+
+    const label=document.createElement('div');
+    label.innerHTML=(i===dealerIndex)?`${p} <span style="color:var(--accent);">[D]</span>`:p;
+
+    const input=document.createElement('input');
+    input.type="number"; input.min=0; input.max=totalCards; input.value="";
+    input.oninput=()=>{
+      let val=parseInt(input.value)||0;
+      bids[p]=val;
+
+      if(i===dealerIndex){
+        const prevSum=players.filter((_,idx)=>idx!==dealerIndex)
+          .reduce((s,pl)=>s+(bids[pl]||0),0);
+        const forbidden=totalCards-prevSum;
+        if(val===forbidden){
+          alert(`⚠️ Dealer ${p} cannot bid ${forbidden}, total bids cannot equal ${totalCards}`);
+          input.value=""; delete bids[p];
+        }
+      }
+      updateTotals();
+    }
+
+    row.appendChild(label); row.appendChild(input);
+    bidsArea.appendChild(row);
+  });
+}
+
+function updateTotals(){
+  const totalCards=rounds[roundIndex];
+  const sum=Object.values(bids).reduce((s,v)=>s+v,0);
+  const remaining=totalCards-sum;
+  document.getElementById('totalsLabel').textContent=`Total Bids: ${sum} | Remaining: ${remaining}`;
+}
+
+// --- Lock bids ---
+lockBidsBtn.onclick=()=>{
+  if(Object.keys(bids).length<players.length){
+    alert("All players must enter a bid."); return;
+  }
+  const max=rounds[roundIndex];
+  for(const p of players){
+    if(bids[p]<0 || bids[p]>max){
+      alert(`${p}'s bid must be between 0 and ${max}`); return;
+    }
+  }
+  lockBidsBtn.style.display="none";
+  bidsArea.innerHTML="";
+  bidsDisplay.style.display="block";
+  bidsDisplay.textContent="Bids: "+players.map(p=>`${p}: ${bids[p]}`).join(" |");
+
+  perRoundData[roundIndex] = {bids:{...bids}, dealerIndex: roundIndex%players.length, totalCards: rounds[roundIndex]};
+  renderResultsUI();
+}
+
+// --- Enter tricks with checkboxes ---
+function renderResultsUI(){
+  resultsArea.innerHTML="<h3>Enter Tricks Completed</h3>";
+  const dealerIndex = roundIndex%players.length;
+  const order=[];
+  for(let i=1;i<=players.length;i++){
+    order.push(players[(dealerIndex+i)%players.length]);
+  }
+
+  order.forEach(p=>{
+    const row=document.createElement('div');
+    row.className='bid-row';
+
+    const label=document.createElement('div');
+    label.textContent=`${p} (Bid: ${bids[p]})`;
+
+    const checkbox=document.createElement('input');
+    checkbox.type="checkbox";
+    checkbox.style.transform="scale(1.3)";
+
+    row.appendChild(label);
+    row.appendChild(checkbox);
+    resultsArea.appendChild(row);
+  });
+
+  const scoreBtn=document.createElement('button');
+  scoreBtn.className="btn primary";
+  scoreBtn.textContent="Submit Results";
+  scoreBtn.onclick=()=>calculateScoresCheckbox();
+  resultsArea.appendChild(scoreBtn);
+}
+
+// --- Score calculation ---
+function calculateScoresCheckbox(){
+  let resultsText=[];
+  const rows=resultsArea.querySelectorAll('.bid-row');
+  const order=[];
+  const dealerIndex = roundIndex%players.length;
+  for(let i=1;i<=players.length;i++) order.push(players[(dealerIndex+i)%players.length]);
+
+  rows.forEach((row,i)=>{
+    const p=order[i];
+    const completed=row.querySelector('input').checked;
+    if(completed && bids[p]>0){
+      scores[p]+=(bids[p]*11);
+      resultsText.push(`${p}: +${bids[p]*11} ✅`);
+    } else if(completed && bids[p]===0){
+      scores[p]+=10;
+      resultsText.push(`${p}: +10 ✅`);
+    } else {
+      resultsText.push(`${p}: +0 ❌`);
+    }
+  });
+
+  resultsArea.innerHTML="<h3>Results</h3><p>"+resultsText.join("<br>")+"</p>";
+  updateScoreboard();
+  nextBtn.style.display="block";
+}
+
+// --- Scoreboard ---
+function updateScoreboard(){
+  scoreboard.innerHTML="<h3>Scoreboard</h3>";
+  const table=document.createElement('table');
+  table.style.width="100%";
+  table.style.borderCollapse="collapse";
+
+  // Header row
+  const header=document.createElement('tr');
+  header.innerHTML="<th style='border-bottom:1px solid gray;text-align:center;'>Round</th>"+
+    players.map(p=>`<th style='border-bottom:1px solid gray;text-align:center;'>${p}</th>`).join("");
+  table.appendChild(header);
+
+  // Data rows per round
+  perRoundData.forEach((r,i)=>{
+    const row=document.createElement('tr');
+    const dealerInitial = players[r.dealerIndex].charAt(0).toUpperCase();
+    row.innerHTML=`<td style='text-align:center;padding:5px;'>${r.totalCards}/${dealerInitial}</td>`+
+      players.map(p=>`<td style='text-align:center;padding:5px;'>${r.bids[p] || 0}</td>`).join("");
+    table.appendChild(row);
+  });
+
+  // Total row
+  const totalRow=document.createElement('tr');
+  totalRow.innerHTML="<td style='text-align:center;font-weight:700;'>Total</td>"+
+    players.map(p=>`<td style='text-align:center;font-weight:700;'>${scores[p]}</td>`).join("");
+  table.appendChild(totalRow);
+
+  scoreboard.appendChild(table);
+}
+
+// --- Next round ---
+nextBtn.onclick=()=>{
+  if(roundIndex<rounds.length-1){ roundIndex++; renderRound(); }
+  else { nextBtn.disabled=true; bidsDisplay.textContent="Game Over 🎉"; }
+}
+
+init();
+</script>
+</body>
+</html>
